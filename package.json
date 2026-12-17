@@ -1,6 +1,6 @@
 {
   "name": "opencode-profile-manager",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Profile, model and reasoning-effort switcher for OpenCode agents: providers, models, reasoning effort.",
   "license": "MIT",
   "repository": {
@@ -15,27 +15,21 @@
   "exports": {
     ".": "./src/index.js",
     "./rpc": "./src/rpc.js",
-    "./gui-experimental": "./dist/gui-experimental.cjs",
+    "./gui-experimental": "./gui/plugin.toml",
     "./tui": "./src/tui.tsx"
   },
   "files": [
     "src",
-    "dist",
+    "gui",
     "README.md",
     "LICENSE",
     "docs"
   ],
   "scripts": {
-    "build": "vite build",
     "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@opencode/plugin": "latest"
-  },
-  "devDependencies": {
-    "solid-js": "^1.9.0",
-    "vite": "^7.0.0",
-    "vite-plugin-solid": "^2.11.0"
   },
   "keywords": [
     "opencode",

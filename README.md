@@ -8,7 +8,7 @@ Switch providers, models and reasoning effort for the default model and every ag
 
 [Quick start](#quick-start) · [Usage](#usage) · [What is it](#what-is-opencode-profile-manager) · [Why](#why-opencode-profile-manager) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Security](#security-and-privacy) · [License](LICENSE)
 
-![version](https://img.shields.io/badge/version-1.0.0-369eff?labelColor=black&style=flat-square)
+![version](https://img.shields.io/badge/version-2.0.0-369eff?labelColor=black&style=flat-square)
 ![license](https://img.shields.io/badge/license-MIT-white?labelColor=black&style=flat-square)
 ![OpenCode](https://img.shields.io/badge/OpenCode-V2-black?labelColor=black&style=flat-square)
 ![OpenCode Desktop + TUI](https://img.shields.io/badge/OpenCode-Desktop%20%2B%20TUI-black?labelColor=black&style=flat-square)
@@ -26,7 +26,9 @@ opencode plugin add opencode-profile-manager
 
 OpenCode downloads the package itself and adds the plugin entry to the global `opencode.jsonc` — no manual cloning is required. If the GUI part does not appear immediately, restart OpenCode Desktop.
 
-Requirements: OpenCode v2 Desktop for the GUI part (GUI plugin API is experimental; the TUI part is experimental and untested).
+OpenCode 2.6+ uses the Psychoscript GUI in this release. On OpenCode 2.5 and earlier, install the previous Solid GUI release: `opencode plugin add opencode-profile-manager@1.0.0`.
+
+Requirements: OpenCode 2.6+ Desktop for the Psychoscript GUI (contract 1.21, experimental); the TUI part is experimental and untested.
 
 ## Usage
 
@@ -36,12 +38,12 @@ Requirements: OpenCode v2 Desktop for the GUI part (GUI plugin API is experiment
 - **Model picker**: choose a provider, search by id or name, filter favorites with ★, see `[image]`/`[pdf]` markers, and choose reasoning effort per agent where variants exist.
 - **Bulk actions**: apply the default model to all agents, copy a model and effort from one agent to the rest, or enable **Default model only** to change just the top-level `model`.
 - **Undo**: the undo button (or `revert` RPC) restores the latest backup or a specific backup `id`; it is reversible.
-- **Profile management**: save the current combination as a profile, duplicate, rename, export JSON, delete and import via RPC.
+- **Profile management**: save the current combination as a profile, duplicate, rename, export JSON (shown in a dialog), delete and import via RPC.
 - **TUI**: the `profile` slash command selects a profile; the active profile is shown in `sidebar.footer` when the `tuiSidebar` indicator is selected.
 
 ## What is opencode-profile-manager
 
-opencode-profile-manager is an OpenCode plugin that switches providers, models and reasoning effort for the default model and all agents through saved profiles. It edits the real config files — `opencode.jsonc` and `agents/*.md` — and keeps a short backup history, with a GUI (Settings → Profiles), a `/profile` slash command and a TUI entry. Profiles live globally in `~/.config/opencode/profiles/`, and the config files remain the source of truth for OpenCode.
+opencode-profile-manager is an OpenCode plugin that switches providers, models and reasoning effort for the default model and all agents through saved profiles. In 2.0.0 the GUI was rewritten on Psychoscript (OpenCode 2.6); the server, RPC and TUI layers are unchanged from 1.0.0. It edits the real config files — `opencode.jsonc` and `agents/*.md` — and keeps a short backup history, with a Psychoscript GUI for OpenCode 2.6+ (Settings → Profiles), a `/profile` slash command and a TUI entry. Profiles live globally in `~/.config/opencode/profiles/`, and the config files remain the source of truth for OpenCode.
 
 ## Why opencode-profile-manager
 
@@ -57,6 +59,8 @@ opencode-profile-manager is an OpenCode plugin that switches providers, models a
 - **Sync across windows.** RPC `changed` events notify open windows after profile, agent, UI or backup mutations.
 
 ## Screenshots
+
+> Screenshots show the v1 Solid GUI; they will be updated after visual verification of the Psychoscript GUI in OpenCode 2.6.
 
 <div align="center">
 

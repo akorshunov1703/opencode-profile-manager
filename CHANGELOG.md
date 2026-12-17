@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.0] - 2026-12-17
+
+### Changed
+
+- Psychoscript GUI for OpenCode 2.6 (Rust), server/TUI/RPC compatible: `gui/plugin.toml`, `gui/init.js`, `gui/locales/{en,ru,zh}.json` replaced the Solid/CJS GUI (`src/gui.tsx`, `src/gui.css`, `dist/gui-experimental.cjs`).
+- Package exports `./gui-experimental` now point to `./gui/plugin.toml`; the build step and Solid/Vite dev dependencies were removed.
+- OpenCode 2.5 and earlier remain on 1.0.0 (`opencode plugin add opencode-profile-manager@1.0.0`).
+
 ## [1.0.0] - 2026-12-16
 
 ### Added

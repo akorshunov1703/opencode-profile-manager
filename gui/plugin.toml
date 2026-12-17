@@ -1,0 +1,9 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "profile"
+name = "Profiles"
+version = "2.0.0"
+contract = "1.21"
+description = "Switch OpenCode agent providers, models and reasoning effort with saved profiles."
+entry = "init.js"
+capabilities = ["server-write"]
+license = "MIT"
