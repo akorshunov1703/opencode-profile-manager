@@ -198,6 +198,8 @@ const Models = {
 const INDICATOR_VALUES = ["panel", "composerPill", "windowBottom", "panelEnd", "tuiSidebar", "none"]
 const FALLBACK_EFFORTS = ["low", "medium", "high", "max"]
 const AGENT_GROUPS = ["primary", "subagent", "system"]
+const ROW_GAP = 8
+const ROW_MAX_W = 420
 
 module.exports = plugin.defineWindow((ctx) => {
   const Server = ctx.GetService("Server")
@@ -1189,7 +1191,7 @@ module.exports = plugin.defineWindow((ctx) => {
           title: t("profile.settings.current.title"),
           description: t("profile.settings.current.description"),
         },
-        ui.col({ gap: 6, w: "full", maxW: 420 }, [
+        ui.col({ gap: ROW_GAP, w: "full", maxW: ROW_MAX_W }, [
           ui.select({
             key: "profile-choice",
             value: profileChoice || undefined,
@@ -1216,7 +1218,7 @@ module.exports = plugin.defineWindow((ctx) => {
           title: t("profile.settings.save.title"),
           description: t("profile.settings.save.description"),
         },
-        ui.row({ gap: 8, align: "center", w: "full", maxW: 420 }, [
+        ui.row({ gap: ROW_GAP, align: "center", w: "full", maxW: ROW_MAX_W, wrap: true }, [
           ui.field({
             key: "profile-save-name",
             editor: newNameEditor,
@@ -1295,11 +1297,11 @@ module.exports = plugin.defineWindow((ctx) => {
           title: t("profile.settings.import.title"),
           description: t("profile.settings.import.description"),
         },
-        ui.row({ gap: 8, align: "center", w: "full", maxW: 420 }, [
+        ui.row({ gap: ROW_GAP, align: "center", w: "full", maxW: ROW_MAX_W, wrap: true }, [
           ui.field({
             key: "profile-import-json",
             editor: importEditor,
-            placeholder: '{ "model": "provider/model", "agent": { … } }',
+            placeholder: '{"model":"provider/model",…}',
             grow: 1,
           }),
           ui.button({
@@ -1348,7 +1350,9 @@ module.exports = plugin.defineWindow((ctx) => {
       function () { return redraw.Version() },
       function (item) {
         if (!item.agent) {
-          return ui.text(t("profile.settings.group." + item.group), { size: 11, weight: "semibold", color: "text-weak" })
+          return ui.col({ w: "full", pad: 4 }, [
+            ui.text(t("profile.settings.group." + item.group), { size: 13, weight: "semibold", wrap: true }),
+          ])
         }
         const a = item.agent
         const title =
@@ -1360,7 +1364,7 @@ module.exports = plugin.defineWindow((ctx) => {
             value: draft.providerID || undefined,
             placeholder: t("profile.settings.provider.placeholder"),
             options: providerOptions(),
-            w: 180,
+            w: 260,
             onChange: view.Handler(function (event) { onAgentProviderChange(a.name, event.value || "") }),
           }),
           ui.select({
@@ -1368,7 +1372,7 @@ module.exports = plugin.defineWindow((ctx) => {
             value: draftModelValue(a.name),
             placeholder: t("profile.common.modelPlaceholder"),
             options: modelOptionsFor(draft.providerID),
-            w: 230,
+            w: 270,
             onChange: view.Handler(function (event) { onAgentModelChange(a.name, event.value || "") }),
           }),
         ]
@@ -1379,15 +1383,18 @@ module.exports = plugin.defineWindow((ctx) => {
               value: draftEffortValue(a.name),
               placeholder: "—",
               options: effortOptionsFor(a.name),
-              w: 120,
+              w: 100,
               onChange: view.Handler(function (event) { onAgentEffortChange(a.name, event.value || "") }),
             }),
           )
+        } else {
+          // Reserve the effort track so compaction's model/star columns line up with other agents.
+          controls.push(ui.col({ w: 100 }, []))
         }
         controls.push(favoriteButton(view, draft.providerID, draft.modelID, "profile-fav-" + a.name))
         return ui.settingsRow(
           { id: "profile-agent-" + a.name, title: title },
-          ui.row({ gap: 8, align: "center", wrap: true }, controls),
+          ui.row({ gap: ROW_GAP, align: "center", w: "full", maxW: ROW_MAX_W, wrap: true }, controls),
         )
       },
     )
@@ -1423,13 +1430,13 @@ module.exports = plugin.defineWindow((ctx) => {
           title: t("profile.settings.defaultModel.title"),
           description: t("profile.settings.defaultModel.description"),
         },
-        ui.row({ gap: 8, align: "center", wrap: true }, [
+        ui.row({ gap: ROW_GAP, align: "center", w: "full", maxW: ROW_MAX_W, wrap: true }, [
           ui.select({
             key: "profile-default-provider-select",
             value: defaultDraft && defaultDraft.providerID ? defaultDraft.providerID : undefined,
             placeholder: t("profile.settings.provider.placeholder"),
             options: providerOptions(),
-            w: 180,
+            w: 260,
             onChange: view.Handler(function (event) { onDefaultProviderChange(event.value || "") }),
           }),
           ui.select({
@@ -1437,7 +1444,7 @@ module.exports = plugin.defineWindow((ctx) => {
             value: defaultDraftModelValue(),
             placeholder: t("profile.common.modelPlaceholder"),
             options: modelOptionsFor(defaultDraft && defaultDraft.providerID),
-            w: 260,
+            w: 270,
             onChange: view.Handler(function (event) { onDefaultModelChange(event.value || "") }),
           }),
           favoriteButton(
@@ -1469,13 +1476,13 @@ module.exports = plugin.defineWindow((ctx) => {
           title: t("profile.settings.bulkDefault.title"),
           description: t("profile.settings.bulkDefault.description"),
         },
-        ui.row({ gap: 8, align: "center", wrap: true }, [
+        ui.row({ gap: ROW_GAP, align: "center", w: "full", maxW: ROW_MAX_W, wrap: true }, [
           ui.select({
             key: "profile-bulk-model-select",
             value: bulkDraft.modelID || undefined,
             placeholder: t("profile.common.modelPlaceholder"),
             options: modelOptionsFor(bulkDraft.providerID),
-            w: 260,
+            w: 270,
             onChange: view.Handler(function (event) { onBulkModelChange(event.value || "") }),
           }),
           ui.select({
@@ -1483,7 +1490,7 @@ module.exports = plugin.defineWindow((ctx) => {
             value: bulkDraft.reasoningEffort || "",
             placeholder: "—",
             options: effortOptionsForDraft(bulkDraft),
-            w: 120,
+            w: 100,
             onChange: view.Handler(function (event) { onBulkEffortChange(event.value || "") }),
           }),
           ui.button({
@@ -1499,7 +1506,7 @@ module.exports = plugin.defineWindow((ctx) => {
           title: t("profile.settings.bulkCopy.title"),
           description: t("profile.settings.bulkCopy.description"),
         },
-        ui.row({ gap: 8, align: "center", wrap: true }, [
+        ui.row({ gap: ROW_GAP, align: "center", w: "full", maxW: ROW_MAX_W, wrap: true }, [
           ui.select({
             key: "profile-bulk-copy-source",
             value: copySource || undefined,
