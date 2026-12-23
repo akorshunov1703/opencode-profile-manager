@@ -1388,14 +1388,26 @@ module.exports = plugin.defineWindow((ctx) => {
             }),
           )
         } else {
-          // Reserve the effort track so compaction's model/star columns line up with other agents.
+          // Reserve the effort track so compaction's model column lines up with other agents.
           controls.push(ui.col({ w: 100 }, []))
         }
-        controls.push(favoriteButton(view, draft.providerID, draft.modelID, "profile-fav-" + a.name))
-        return ui.settingsRow(
-          { id: "profile-agent-" + a.name, title: title },
-          ui.row({ gap: ROW_GAP, align: "center", w: "full", maxW: ROW_MAX_W, wrap: true }, controls),
-        )
+        return ui.col({ key: "profile-agent-" + a.name, w: "full", py: 12, gap: ROW_GAP }, [
+          ui.row({ gap: ROW_GAP, w: "full", align: "center", justify: "between" }, [
+            ui.text(title, {
+              size: 13,
+              weight: "medium",
+              lineHeight: 16,
+              tracking: -0.04,
+              wrap: true,
+              grow: 1,
+              shrink: true,
+              minW: 0,
+            }),
+            favoriteButton(view, draft.providerID, draft.modelID, "profile-fav-" + a.name),
+          ]),
+          // Full-width controls let provider, model and effort share one row inside the settings column.
+          ui.row({ gap: ROW_GAP, align: "center", w: "full", wrap: true }, controls),
+        ])
       },
     )
 
@@ -1476,23 +1488,25 @@ module.exports = plugin.defineWindow((ctx) => {
           title: t("profile.settings.bulkDefault.title"),
           description: t("profile.settings.bulkDefault.description"),
         },
-        ui.row({ gap: ROW_GAP, align: "center", w: "full", maxW: ROW_MAX_W, wrap: true }, [
-          ui.select({
-            key: "profile-bulk-model-select",
-            value: bulkDraft.modelID || undefined,
-            placeholder: t("profile.common.modelPlaceholder"),
-            options: modelOptionsFor(bulkDraft.providerID),
-            w: 270,
-            onChange: view.Handler(function (event) { onBulkModelChange(event.value || "") }),
-          }),
-          ui.select({
-            key: "profile-bulk-effort-select",
-            value: bulkDraft.reasoningEffort || "",
-            placeholder: "—",
-            options: effortOptionsForDraft(bulkDraft),
-            w: 100,
-            onChange: view.Handler(function (event) { onBulkEffortChange(event.value || "") }),
-          }),
+        ui.col({ gap: ROW_GAP, w: "full", maxW: ROW_MAX_W, align: "end" }, [
+          ui.row({ gap: ROW_GAP, align: "center", w: "full", justify: "end", wrap: true }, [
+            ui.select({
+              key: "profile-bulk-model-select",
+              value: bulkDraft.modelID || undefined,
+              placeholder: t("profile.common.modelPlaceholder"),
+              options: modelOptionsFor(bulkDraft.providerID),
+              w: 270,
+              onChange: view.Handler(function (event) { onBulkModelChange(event.value || "") }),
+            }),
+            ui.select({
+              key: "profile-bulk-effort-select",
+              value: bulkDraft.reasoningEffort || "",
+              placeholder: "—",
+              options: effortOptionsForDraft(bulkDraft),
+              w: 100,
+              onChange: view.Handler(function (event) { onBulkEffortChange(event.value || "") }),
+            }),
+          ]),
           ui.button({
             text: t("profile.settings.bulkDefault.button"),
             disabled: !bulkDraft.providerID || !bulkDraft.modelID,
