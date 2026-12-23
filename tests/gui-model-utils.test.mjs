@@ -1,6 +1,27 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import {
+import fs from "node:fs"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+
+// The helpers live inside the self-contained gui/init.js; evaluate that real file with the
+// GUI host's virtual modules stubbed and expose the module-scope helpers for these tests.
+const INIT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "gui", "init.js")
+const source =
+  fs.readFileSync(INIT, "utf8") +
+  "\nmodule.exports = { splitRef, parseRef, filterModelOptions, applyProviderToDraft, applyProviderToDrafts, validatePatch, validateProfileShape, agentGroup }\n"
+const guiModule = { exports: {} }
+const factory = new Function("require", "module", "exports", source)
+factory(
+  function (id) {
+    if (id === "@opencode/plugin") return { defineWindow: function (def) { return def } }
+    if (id === "@opencode/ui") return {}
+    throw new Error("module not found: " + JSON.stringify(id))
+  },
+  guiModule,
+  guiModule.exports,
+)
+const {
   splitRef,
   parseRef,
   filterModelOptions,
@@ -9,7 +30,7 @@ import {
   validatePatch,
   validateProfileShape,
   agentGroup,
-} from "../gui/model-utils.cjs"
+} = guiModule.exports
 
 const PROVIDERS = [
   {
