@@ -155,6 +155,7 @@ export const ProfileRpc = Rpc.define({
                 name: { type: "string" },
                 source: { type: "string", enum: ["md", "config"] },
                 model: { anyOf: [modelWithVariantSchema, { type: "null" }] },
+                mode: { type: "string", enum: ["primary", "subagent", "all"] },
               },
               required: ["name", "source", "model"],
               additionalProperties: false,

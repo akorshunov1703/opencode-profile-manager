@@ -207,6 +207,22 @@ export function parseFrontmatterModel(text) {
   }
 }
 
+export function parseFrontmatterMode(text) {
+  if (typeof text !== "string") return null
+  const open = /^---\r?\n/.exec(text)
+  if (!open) return null
+  const rest = text.slice(open[0].length)
+  const close = /^---(?=\r?\n|$)/m.exec(rest)
+  if (!close) return null
+  for (const raw of rest.slice(0, close.index).split("\n")) {
+    const m = /^mode:\s*(.*)$/.exec(raw.replace(/\r$/, ""))
+    if (!m) continue
+    const value = m[1].trim().replace(/^["']|["']$/g, "")
+    return value === "" ? null : value
+  }
+  return null
+}
+
 export function replaceFrontmatterModel(text, newValue) {
   const parsed = parseFrontmatterModel(text)
   if (parsed.error) return parsed

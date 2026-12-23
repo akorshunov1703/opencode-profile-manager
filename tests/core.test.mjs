@@ -7,6 +7,7 @@ import {
   locateStringTargets,
   replaceStringSpans,
   parseFrontmatterModel,
+  parseFrontmatterMode,
   replaceFrontmatterModel,
   validateFavorites,
 } from "../src/core.js"
@@ -116,6 +117,14 @@ test("parseFrontmatterModel errors without model line and with duplicate model l
 
   assert.match(replaceFrontmatterModel(noModel, "a/b").error, /expected exactly one model:/)
   assert.match(replaceFrontmatterModel(twoModels, "a/b").error, /found 2/)
+})
+
+test("parseFrontmatterMode reads mode from frontmatter and tolerates quotes, CRLF and missing values", () => {
+  assert.equal(parseFrontmatterMode("---\ndescription: x\nmode: subagent\nmodel: a/b\n---\nbody\n"), "subagent")
+  assert.equal(parseFrontmatterMode("---\r\nmode: \"primary\"\r\n---\r\n"), "primary")
+  assert.equal(parseFrontmatterMode("---\nmode:\n---\n"), null)
+  assert.equal(parseFrontmatterMode("---\nmodel: a/b\n---\n"), null)
+  assert.equal(parseFrontmatterMode("no frontmatter"), null)
 })
 
 test("replaceFrontmatterModel replaces only model line and preserves rest of frontmatter", () => {

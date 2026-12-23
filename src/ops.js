@@ -1,6 +1,6 @@
 import path from "node:path"
 import fs from "node:fs/promises"
-import { pathKey, splitModel, splitModelWithVariant, locateStringTargets, replaceStringSpans, parseFrontmatterModel, replaceFrontmatterModel, validateFavorites } from "./core.js"
+import { pathKey, splitModel, splitModelWithVariant, locateStringTargets, replaceStringSpans, parseFrontmatterModel, parseFrontmatterMode, replaceFrontmatterModel, validateFavorites } from "./core.js"
 
 export function createProfileOps({ configDir, io } = {}) {
 if (typeof configDir !== "string" || configDir.trim() === "") throw new Error("createProfileOps requires configDir")
@@ -202,12 +202,16 @@ async function discoverMdAgents() {
   const agents = []
   for (const name of names) {
     let model = null
+    // Custom agents default to "primary" (opencode V2); built-ins are not in agents/*.md.
+    let mode = "primary"
     try {
       const text = await fs.readFile(path.join(AGENTS_DIR, name + ".md"), "utf8")
       const parsed = parseFrontmatterModel(text)
       if (!parsed.error) model = splitModelWithVariant(parsed.value)
+      const parsedMode = parseFrontmatterMode(text)
+      if (parsedMode === "primary" || parsedMode === "subagent" || parsedMode === "all") mode = parsedMode
     } catch {}
-    agents.push({ name, source: "md", model })
+    agents.push({ name, source: "md", model, mode })
   }
   return agents
 }

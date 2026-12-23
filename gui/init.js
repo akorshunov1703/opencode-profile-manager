@@ -1,8 +1,10 @@
 const plugin = require("@opencode/plugin")
 const ui = require("@opencode/ui")
+const Models = require("./model-utils.cjs")
 
 const INDICATOR_VALUES = ["panel", "composerPill", "windowBottom", "panelEnd", "tuiSidebar", "none"]
 const FALLBACK_EFFORTS = ["low", "medium", "high", "max"]
+const AGENT_GROUPS = ["primary", "subagent", "system"]
 
 module.exports = plugin.defineWindow((ctx) => {
   const Server = ctx.GetService("Server")
@@ -16,6 +18,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const newNameEditor = ctx.CreateEditor("")
   const actionNameEditor = ctx.CreateEditor("")
   const searchEditor = ctx.CreateEditor("")
+  const importEditor = ctx.CreateEditor("")
 
   let profiles = []
   let current = null
@@ -24,9 +27,9 @@ module.exports = plugin.defineWindow((ctx) => {
   let agents = []
   let defaultModel = null
   let providers = []
-  let selectedProvider = ""
   let drafts = {}
   let defaultDraft = null
+  let bulkDraft = { providerID: "", modelID: "", reasoningEffort: null }
   let loadError = ""
   let favorites = []
   let favoritesOnly = false
@@ -49,6 +52,9 @@ module.exports = plugin.defineWindow((ctx) => {
     fire()
   })
   searchEditor.Changed.Connect(function () {
+    fire()
+  })
+  importEditor.Changed.Connect(function () {
     fire()
   })
   I18n.Changed.Connect(function () {
@@ -186,10 +192,8 @@ module.exports = plugin.defineWindow((ctx) => {
       if (!preserveDrafts) drafts = nextDrafts
       const def = agentRes.defaultModel
       defaultDraft = def ? { providerID: def.providerID, modelID: def.modelID } : null
-      if (provs.length && !provs.some(function (p) { return p.id === selectedProvider })) {
-        const preferred =
-          def && provs.some(function (p) { return p.id === def.providerID }) ? def.providerID : provs[0].id
-        selectedProvider = preferred
+      if (!provs.some(function (p) { return p.id === bulkDraft.providerID })) {
+        bulkDraft = Models.applyProviderToDraft(provs, bulkDraft, provs.length ? provs[0].id : "")
       }
       fire()
       return true
@@ -244,11 +248,15 @@ module.exports = plugin.defineWindow((ctx) => {
     const files = res && Array.isArray(res.files) ? res.files : []
     const lines = files.slice(0, 5).map(function (f) { return f.rel })
     if (files.length > 5) lines.push(t("profile.preview.more", { count: files.length - 5 }))
+    const warnings = Models.validatePatch(input, providers)
     const description =
       t("profile.preview.files", { count: files.length }) +
       (lines.length ? "\n" + lines.join("\n") : "") +
       (res && res.currentAfter !== undefined
         ? "\n" + t("profile.preview.after", { name: res.currentAfter != null ? res.currentAfter : t("profile.common.custom") })
+        : "") +
+      (warnings.length
+        ? "\n\n" + t("profile.preview.warnings", { count: warnings.length }) + "\n" + warnings.slice(0, 8).join("\n")
         : "")
     const confirmed = await Dialog.ConfirmAsync({
       title: title || t("profile.preview.confirmTitle"),
@@ -324,73 +332,40 @@ module.exports = plugin.defineWindow((ctx) => {
     }
   }
 
-  function modelCapabilityMarkers(model) {
-    const modalities = model && Array.isArray(model.modalities) ? model.modalities : []
-    const markers = []
-    if (modalities.indexOf("image") >= 0) markers.push("[image]")
-    if (modalities.indexOf("pdf") >= 0) markers.push("[pdf]")
-    return markers.length ? " " + markers.join(" ") : ""
-  }
-
-  function modelOptionsForSelectedProvider() {
-    let provider = null
-    for (const p of providers) {
-      if (p.id === selectedProvider) provider = p
-    }
-    if (!provider) return []
-    const query = searchEditor.Text().trim().toLowerCase()
-    const onlyFav = favoritesOnly
-    const models = Array.isArray(provider.models) ? provider.models : []
-    return models
-      .filter(function (m) {
-        if (onlyFav && !isFavorite(provider.id, m.id)) return false
-        if (!query) return true
-        const label = (m.label || m.id || "").toLowerCase()
-        return String(m.id || "").toLowerCase().indexOf(query) >= 0 || label.indexOf(query) >= 0
-      })
-      .map(function (m) {
-        return { value: m.id, label: (m.label || m.id) + modelCapabilityMarkers(m) }
-      })
-  }
-
-  function findModelDef(providerID, modelID) {
-    for (const p of providers) {
-      if (p.id !== providerID) continue
-      const models = Array.isArray(p.models) ? p.models : []
-      for (const m of models) {
-        if (m.id === modelID) return m
-      }
-    }
-    return null
+  function modelOptionsFor(providerID) {
+    return Models.filterModelOptions(Models.findProvider(providers, providerID), {
+      query: searchEditor.Text(),
+      favorites: favorites,
+      favoritesOnly: favoritesOnly,
+    })
   }
 
   function draftModelValue(agentName) {
     const draft = drafts[agentName]
-    if (!draft || draft.providerID !== selectedProvider) return undefined
-    return draft.modelID || undefined
+    return draft && draft.modelID ? draft.modelID : undefined
   }
 
   function defaultDraftModelValue() {
     const draft = defaultDraft
-    if (!draft || draft.providerID !== selectedProvider) return undefined
-    return draft.modelID || undefined
+    return draft && draft.modelID ? draft.modelID : undefined
   }
 
   function draftEffortValue(agentName) {
     const draft = drafts[agentName]
     if (!draft) return ""
-    const model = draft.providerID && draft.modelID ? findModelDef(draft.providerID, draft.modelID) : null
-    if (model && Array.isArray(model.variants) && model.variants.length === 0) return ""
+    const variants =
+      draft.providerID && draft.modelID ? Models.modelVariants(providers, draft.providerID, draft.modelID) : null
+    if (Array.isArray(variants) && variants.length === 0) return ""
     return draft.reasoningEffort ? draft.reasoningEffort : ""
   }
 
-  function effortOptionsFor(agentName) {
-    const draft = drafts[agentName]
-    const model = draft && draft.providerID && draft.modelID ? findModelDef(draft.providerID, draft.modelID) : null
-    if (model && Array.isArray(model.variants)) {
-      if (model.variants.length === 0) return [{ value: "", label: t("profile.effort.none") }]
+  function effortOptionsForDraft(draft) {
+    const variants =
+      draft && draft.providerID && draft.modelID ? Models.modelVariants(providers, draft.providerID, draft.modelID) : null
+    if (Array.isArray(variants)) {
+      if (variants.length === 0) return [{ value: "", label: t("profile.effort.none") }]
       const options = [{ value: "", label: "—" }]
-      for (const v of model.variants) options.push({ value: v, label: v })
+      for (const v of variants) options.push({ value: v, label: v })
       return options
     }
     const options = [{ value: "", label: "—" }]
@@ -398,36 +373,50 @@ module.exports = plugin.defineWindow((ctx) => {
     return options
   }
 
-  function onProviderChange(providerID) {
-    selectedProvider = providerID
-    const nextDrafts = Object.assign({}, drafts)
-    for (const a of agents) {
-      const draft = nextDrafts[a.name]
-      if (draft && draft.providerID !== providerID) {
-        nextDrafts[a.name] = a.model
-          ? {
-              providerID: a.model.providerID,
-              modelID: a.model.modelID,
-              reasoningEffort: a.model.variant != null ? a.model.variant : null,
-            }
-          : { providerID: "", modelID: "", reasoningEffort: null }
-      }
-    }
+  function effortOptionsFor(agentName) {
+    return effortOptionsForDraft(drafts[agentName])
+  }
+
+  // Applies one provider to every row (and the default model), keeping each row's model when
+  // the provider has it and falling back to that provider's first model otherwise.
+  function onBulkProviderChange(providerID) {
+    bulkDraft = Models.applyProviderToDraft(providers, bulkDraft, providerID)
+    const nextDrafts = {}
+    for (const a of agents) nextDrafts[a.name] = Models.applyProviderToDraft(providers, drafts[a.name], providerID)
     drafts = nextDrafts
-    if (defaultDraft && defaultDraft.providerID !== providerID) {
-      defaultDraft = defaultModel ? { providerID: defaultModel.providerID, modelID: defaultModel.modelID } : null
+    if (defaultDraft) {
+      const next = Models.applyProviderToDraft(providers, defaultDraft, providerID)
+      defaultDraft = { providerID: next.providerID, modelID: next.modelID }
     }
     fire()
   }
 
-  function onAgentModelChange(agentName, modelID) {
-    const providerID = selectedProvider
-    const model = findModelDef(providerID, modelID)
-    const prev = drafts[agentName] || { providerID: "", modelID: "", reasoningEffort: null }
-    let effort = agentName === "compaction" ? null : prev.reasoningEffort
-    if (effort && model && Array.isArray(model.variants) && model.variants.indexOf(effort) < 0) effort = null
+  function onBulkModelChange(modelID) {
+    const variants = Models.modelVariants(providers, bulkDraft.providerID, modelID)
+    let effort = bulkDraft.reasoningEffort
+    if (effort && Array.isArray(variants) && variants.indexOf(effort) < 0) effort = null
+    bulkDraft = { providerID: bulkDraft.providerID, modelID: modelID, reasoningEffort: effort }
+    fire()
+  }
+
+  function onBulkEffortChange(value) {
+    bulkDraft = Object.assign({}, bulkDraft, { reasoningEffort: value ? value : null })
+    fire()
+  }
+
+  function onAgentProviderChange(agentName, providerID) {
     drafts = Object.assign({}, drafts)
-    drafts[agentName] = { providerID: providerID, modelID: modelID, reasoningEffort: effort }
+    drafts[agentName] = Models.applyProviderToDraft(providers, drafts[agentName], providerID)
+    fire()
+  }
+
+  function onAgentModelChange(agentName, modelID) {
+    const prev = drafts[agentName] || { providerID: "", modelID: "", reasoningEffort: null }
+    const variants = Models.modelVariants(providers, prev.providerID, modelID)
+    let effort = agentName === "compaction" ? null : prev.reasoningEffort
+    if (effort && Array.isArray(variants) && variants.indexOf(effort) < 0) effort = null
+    drafts = Object.assign({}, drafts)
+    drafts[agentName] = { providerID: prev.providerID, modelID: modelID, reasoningEffort: effort }
     fire()
   }
 
@@ -439,19 +428,20 @@ module.exports = plugin.defineWindow((ctx) => {
     fire()
   }
 
-  function onDefaultModelChange(modelID) {
-    defaultDraft = { providerID: selectedProvider, modelID: modelID }
+  function onDefaultProviderChange(providerID) {
+    const next = Models.applyProviderToDraft(providers, defaultDraft, providerID)
+    defaultDraft = { providerID: next.providerID, modelID: next.modelID }
     fire()
   }
 
-  function applyDefaultModelToAll() {
-    const providerID = selectedProvider
-    const def = defaultModel
-    const draftDef = defaultDraft
-    let modelID = ""
-    if (draftDef && draftDef.providerID === providerID && draftDef.modelID) modelID = draftDef.modelID
-    else if (def && def.providerID === providerID && def.modelID) modelID = def.modelID
-    if (!modelID) {
+  function onDefaultModelChange(modelID) {
+    const providerID = defaultDraft && defaultDraft.providerID ? defaultDraft.providerID : ""
+    defaultDraft = { providerID: providerID, modelID: modelID }
+    fire()
+  }
+
+  function applyBulkModelToAll() {
+    if (!bulkDraft.providerID || !bulkDraft.modelID) {
       Toast.Show({
         variant: "error",
         title: t("profile.error.noDefaultModelTitle"),
@@ -461,7 +451,11 @@ module.exports = plugin.defineWindow((ctx) => {
     }
     const next = {}
     for (const a of agents) {
-      next[a.name] = { providerID: providerID, modelID: modelID, reasoningEffort: null }
+      next[a.name] = {
+        providerID: bulkDraft.providerID,
+        modelID: bulkDraft.modelID,
+        reasoningEffort: a.name === "compaction" ? null : bulkDraft.reasoningEffort,
+      }
     }
     drafts = next
     toastSuccess(t("profile.toast.defaultAppliedTitle"), t("profile.toast.defaultAppliedDescription"))
@@ -488,10 +482,9 @@ module.exports = plugin.defineWindow((ctx) => {
     if (source.name !== "compaction") {
       const raw =
         draft && draft.providerID === providerID ? draft.reasoningEffort : source.model && source.model.variant
-      const model = findModelDef(providerID, modelID)
+      const model = Models.findModel(providers, providerID, modelID)
       effort = raw && (!model || !Array.isArray(model.variants) || model.variants.indexOf(raw) >= 0) ? raw : null
     }
-    if (providerID !== selectedProvider) selectedProvider = providerID
     const next = {}
     for (const a of agents) {
       if (a.name === source.name) continue
@@ -758,6 +751,43 @@ module.exports = plugin.defineWindow((ctx) => {
     }
   }
 
+  async function importProfileFromUi() {
+    const text = importEditor.Text().trim()
+    if (!text) {
+      Toast.Show({ variant: "error", title: t("profile.error.enterJson") })
+      return
+    }
+    let data
+    try {
+      data = JSON.parse(text)
+    } catch (err) {
+      Toast.Show({ variant: "error", title: t("profile.error.invalidJsonTitle"), description: String((err && err.message) || err) })
+      return
+    }
+    const shape = Models.validateProfileShape(data)
+    if (!shape.ok) {
+      Toast.Show({ variant: "error", title: t("profile.error.invalidJsonShapeTitle"), description: shape.error })
+      return
+    }
+    const name = actionNameEditor.Text().trim()
+    if (!name) {
+      Toast.Show({ variant: "error", title: t("profile.error.enterProfileName") })
+      return
+    }
+    try {
+      const res = await rpcCall("profiles.import", { name: name, content: text })
+      const saved = res && res.name ? res.name : name
+      toastSuccess(t("profile.toast.imported", { name: saved }))
+      importEditor.SetText("")
+      actionNameEditor.SetText("")
+      await loadProfiles(true)
+      profileChoice = saved
+      fire()
+    } catch (err) {
+      toastError(t("profile.error.importFailed", { name: name }), err)
+    }
+  }
+
   async function revertLastProfile() {
     const last = backups.length ? backups[0] : null
     const confirmed = await Dialog.ConfirmAsync({
@@ -787,6 +817,18 @@ module.exports = plugin.defineWindow((ctx) => {
     }
   }
 
+  // No supported plugin API switches an already-open session's model: per opencode session
+  // semantics a session keeps its manually selected model (session selection overrides config
+  // and is not rewritten). The reload is the real effect, so report it honestly.
+  function reportApplyResult(changed) {
+    const detail = changed.length ? changed.join(", ") : t("profile.common.noChanges")
+    Toast.Show({
+      variant: "success",
+      title: t("profile.common.applied"),
+      description: detail + "\n" + t("profile.liveSession.fallback"),
+    })
+  }
+
   async function applyDrafts() {
     if (defaultOnly) {
       const draftDef = defaultDraft
@@ -800,7 +842,7 @@ module.exports = plugin.defineWindow((ctx) => {
       try {
         const res = await rpcCall("apply", input)
         const changed = res && Array.isArray(res.changed) ? res.changed : []
-        toastSuccess(t("profile.common.applied"), changed.length ? changed.join(", ") : t("profile.common.noChanges"))
+        reportApplyResult(changed)
         await Promise.all([loadProfiles(true), loadAgents(true, true), loadBackups(true)])
       } catch (err) {
         toastError(t("profile.error.applyDefaultFailed"), err)
@@ -840,7 +882,7 @@ module.exports = plugin.defineWindow((ctx) => {
     try {
       const res = await rpcCall("apply", input)
       const changed = res && Array.isArray(res.changed) ? res.changed : []
-      toastSuccess(t("profile.common.applied"), changed.length ? changed.join(", ") : t("profile.common.noChanges"))
+      reportApplyResult(changed)
       await Promise.all([loadProfiles(true), loadAgents(true), loadBackups(true)])
     } catch (err) {
       toastError(t("profile.error.applyChangesFailed"), err)
@@ -880,9 +922,10 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function settingsEntries() {
     const keys = [
-      "current", "save", "revert", "newName", "manage", "rename", "export", "delete",
-      "provider", "modelSearch", "favoritesFilter", "defaultModel", "bulkDefault",
-      "bulkCopy", "defaultOnly", "apply", "indicator",
+      "current", "save", "revert",
+      "modelSearch", "favoritesFilter", "defaultModel", "provider", "bulkDefault", "bulkCopy", "defaultOnly", "apply",
+      "newName", "manage", "rename", "import", "export", "delete",
+      "indicator",
     ]
     const ids = {
       current: "profile-current",
@@ -891,6 +934,7 @@ module.exports = plugin.defineWindow((ctx) => {
       newName: "profile-new-name",
       manage: "profile-manage",
       rename: "profile-rename",
+      import: "profile-import",
       export: "profile-export",
       delete: "profile-delete",
       provider: "profile-provider",
@@ -1024,6 +1068,25 @@ module.exports = plugin.defineWindow((ctx) => {
       ),
       ui.settingsRow(
         {
+          id: "profile-import",
+          title: t("profile.settings.import.title"),
+          description: t("profile.settings.import.description"),
+        },
+        ui.row({ gap: 8, align: "center", w: "full", maxW: 420 }, [
+          ui.field({
+            key: "profile-import-json",
+            editor: importEditor,
+            placeholder: '{ "model": "provider/model", "agent": { … } }',
+            grow: 1,
+          }),
+          ui.button({
+            text: t("profile.common.importJson"),
+            onPress: view.Handler(async function () { await importProfileFromUi() }),
+          }),
+        ]),
+      ),
+      ui.settingsRow(
+        {
           id: "profile-export",
           title: t("profile.settings.export.title"),
           description: t("profile.settings.export.description"),
@@ -1049,19 +1112,39 @@ module.exports = plugin.defineWindow((ctx) => {
       ),
     ]
 
+    const agentItems = []
+    for (const group of AGENT_GROUPS) {
+      const list = agents.filter(function (a) { return Models.agentGroup(a) === group })
+      if (!list.length) continue
+      agentItems.push({ key: "group-" + group, group: group })
+      for (const a of list) agentItems.push({ key: a.name, agent: a })
+    }
     const agentRows = ui.each(
-      agents,
-      function (a) { return a.name },
+      agentItems,
+      function (item) { return item.key },
       function () { return redraw.Version() },
-      function (a) {
+      function (item) {
+        if (!item.agent) {
+          return ui.text(t("profile.settings.group." + item.group), { size: 11, weight: "semibold", color: "text-weak" })
+        }
+        const a = item.agent
         const title =
           a.name + (a.source === "config" && a.name !== "compaction" ? t("profile.common.compactionSuffix") : "")
+        const draft = drafts[a.name] || { providerID: "", modelID: "", reasoningEffort: null }
         const controls = [
+          ui.select({
+            key: "profile-agent-provider-" + a.name,
+            value: draft.providerID || undefined,
+            placeholder: t("profile.settings.provider.placeholder"),
+            options: providerOptions(),
+            w: 180,
+            onChange: view.Handler(function (event) { onAgentProviderChange(a.name, event.value || "") }),
+          }),
           ui.select({
             key: "profile-agent-model-" + a.name,
             value: draftModelValue(a.name),
             placeholder: t("profile.common.modelPlaceholder"),
-            options: modelOptionsForSelectedProvider(),
+            options: modelOptionsFor(draft.providerID),
             w: 230,
             onChange: view.Handler(function (event) { onAgentModelChange(a.name, event.value || "") }),
           }),
@@ -1078,23 +1161,15 @@ module.exports = plugin.defineWindow((ctx) => {
             }),
           )
         }
-        controls.push(favoriteButton(view, selectedProvider, draftModelValue(a.name) || "", "profile-fav-" + a.name))
-        return ui.settingsRow({ id: "profile-agent-" + a.name, title: title }, ui.row({ gap: 8, align: "center", wrap: true }, controls))
+        controls.push(favoriteButton(view, draft.providerID, draft.modelID, "profile-fav-" + a.name))
+        return ui.settingsRow(
+          { id: "profile-agent-" + a.name, title: title },
+          ui.row({ gap: 8, align: "center", wrap: true }, controls),
+        )
       },
     )
 
-    const rowsProvider = [
-      ui.settingsRow(
-        { id: "profile-provider", title: t("profile.settings.provider.title") },
-        ui.select({
-          key: "profile-provider-select",
-          value: selectedProvider || undefined,
-          placeholder: t("profile.settings.provider.placeholder"),
-          options: providerOptions(),
-          w: 260,
-          onChange: view.Handler(function (event) { onProviderChange(event.value || "") }),
-        }),
-      ),
+    const rowsModels = [
       ui.settingsRow(
         {
           id: "profile-model-search",
@@ -1120,30 +1195,79 @@ module.exports = plugin.defineWindow((ctx) => {
         }),
       ),
       ui.settingsRow(
-        { id: "profile-default-model", title: t("profile.settings.defaultModel.title") },
+        {
+          id: "profile-default-model",
+          title: t("profile.settings.defaultModel.title"),
+          description: t("profile.settings.defaultModel.description"),
+        },
         ui.row({ gap: 8, align: "center", wrap: true }, [
+          ui.select({
+            key: "profile-default-provider-select",
+            value: defaultDraft && defaultDraft.providerID ? defaultDraft.providerID : undefined,
+            placeholder: t("profile.settings.provider.placeholder"),
+            options: providerOptions(),
+            w: 180,
+            onChange: view.Handler(function (event) { onDefaultProviderChange(event.value || "") }),
+          }),
           ui.select({
             key: "profile-default-model-select",
             value: defaultDraftModelValue(),
             placeholder: t("profile.common.modelPlaceholder"),
-            options: modelOptionsForSelectedProvider(),
+            options: modelOptionsFor(defaultDraft && defaultDraft.providerID),
             w: 260,
             onChange: view.Handler(function (event) { onDefaultModelChange(event.value || "") }),
           }),
-          favoriteButton(view, selectedProvider, defaultDraftModelValue() || "", "profile-fav-default"),
+          favoriteButton(
+            view,
+            defaultDraft ? defaultDraft.providerID : "",
+            defaultDraftModelValue() || "",
+            "profile-fav-default",
+          ),
         ]),
       ),
-    ].concat(agentRows).concat([
+      ui.settingsRow(
+        {
+          id: "profile-provider",
+          title: t("profile.settings.provider.title"),
+          description: t("profile.settings.provider.description"),
+        },
+        ui.select({
+          key: "profile-provider-select",
+          value: bulkDraft.providerID || undefined,
+          placeholder: t("profile.settings.provider.placeholder"),
+          options: providerOptions(),
+          w: 260,
+          onChange: view.Handler(function (event) { onBulkProviderChange(event.value || "") }),
+        }),
+      ),
       ui.settingsRow(
         {
           id: "profile-bulk-default",
           title: t("profile.settings.bulkDefault.title"),
           description: t("profile.settings.bulkDefault.description"),
         },
-        ui.button({
-          text: t("profile.settings.bulkDefault.button"),
-          onPress: view.Handler(function () { applyDefaultModelToAll() }),
-        }),
+        ui.row({ gap: 8, align: "center", wrap: true }, [
+          ui.select({
+            key: "profile-bulk-model-select",
+            value: bulkDraft.modelID || undefined,
+            placeholder: t("profile.common.modelPlaceholder"),
+            options: modelOptionsFor(bulkDraft.providerID),
+            w: 260,
+            onChange: view.Handler(function (event) { onBulkModelChange(event.value || "") }),
+          }),
+          ui.select({
+            key: "profile-bulk-effort-select",
+            value: bulkDraft.reasoningEffort || "",
+            placeholder: "—",
+            options: effortOptionsForDraft(bulkDraft),
+            w: 120,
+            onChange: view.Handler(function (event) { onBulkEffortChange(event.value || "") }),
+          }),
+          ui.button({
+            text: t("profile.settings.bulkDefault.button"),
+            onPress: view.Handler(function () { applyBulkModelToAll() }),
+          }),
+        ]),
       ),
       ui.settingsRow(
         {
@@ -1166,6 +1290,7 @@ module.exports = plugin.defineWindow((ctx) => {
           }),
         ]),
       ),
+    ].concat(agentRows).concat([
       ui.settingsRow(
         {
           id: "profile-default-only",
@@ -1215,8 +1340,8 @@ module.exports = plugin.defineWindow((ctx) => {
     }
     children.push(
       ui.settingsList({ title: t("profile.settings.sectionProfiles"), w: "full" }, rowsProfiles),
+      ui.settingsList({ title: t("profile.settings.sectionProvider"), w: "full" }, rowsModels),
       ui.settingsList({ title: t("profile.settings.sectionManage"), w: "full" }, rowsManage),
-      ui.settingsList({ title: t("profile.settings.sectionProvider"), w: "full" }, rowsProvider),
       ui.settingsList({ title: t("profile.settings.sectionIndicator"), w: "full" }, rowsIndicator),
     )
     return ui.col({ w: "full", pad: 16, gap: 16, align: "stretch" }, children)

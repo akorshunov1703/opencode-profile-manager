@@ -791,3 +791,20 @@ test("20. legacy ui.indicators migrates to ui.indicator and removes the legacy k
   assert.deepEqual(await ctxPanel.storage.get("ui.indicator"), { indicator: "panel" })
   assert.equal(await ctxPanel.storage.get("ui.indicators"), null)
 })
+
+test("21. listAgents reports frontmatter mode, defaults custom agents to primary, compaction has none", async (t) => {
+  const { ops } = await createFixture(t, {
+    agentModels: { primaryOne: "p1/m1", subOne: "p1/m1", noMode: "p1/m1" },
+    agentText: {
+      primaryOne: "---\ndescription: prim\nmode: primary\nmodel: p1/m1\n---\nbody\n",
+      subOne: "---\ndescription: sub\nmode: subagent\nmodel: p1/m1\n---\nbody\n",
+      noMode: "---\ndescription: none\nmodel: p1/m1\n---\nbody\n",
+    },
+  })
+  const res = await ops.listAgents()
+  const byName = new Map(res.agents.map((a) => [a.name, a]))
+  assert.equal(byName.get("primaryOne").mode, "primary")
+  assert.equal(byName.get("subOne").mode, "subagent")
+  assert.equal(byName.get("noMode").mode, "primary")
+  assert.equal(byName.get("compaction").mode, undefined)
+})
