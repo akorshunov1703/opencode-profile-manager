@@ -5,6 +5,7 @@ import {
   parseRef,
   filterModelOptions,
   applyProviderToDraft,
+  applyProviderToDrafts,
   validatePatch,
   validateProfileShape,
   agentGroup,
@@ -82,23 +83,66 @@ test("validatePatch is empty for a clean patch and flags provider, model, varian
     PROVIDERS,
   )
   assert.equal(warnings.length, 4)
-  assert.match(validatePatch({ model: "p1/m1#high" }, PROVIDERS)[0], /default: the default model must not include a variant/)
-  assert.ok(warnings.some((w) => /provider 'p9' is not available/.test(w)))
-  assert.ok(warnings.some((w) => /a: model 'zzz' is not available/.test(w)))
-  assert.ok(warnings.some((w) => /b: unknown variant 'ultra'/.test(w)))
-  assert.ok(warnings.some((w) => /c: invalid model reference 'bare-model#low'/.test(w)))
+  assert.deepEqual(validatePatch({ model: "p1/m1#high" }, PROVIDERS), [{ key: "profile.warning.rootVariant", args: {} }])
+  const byKey = (key) => warnings.find((w) => w.key === key)
+  assert.deepEqual(byKey("profile.warning.providerUnavailable").args, { label: null, provider: "p9" })
+  assert.deepEqual(byKey("profile.warning.modelUnavailable").args, { label: "a", provider: "p1", model: "zzz" })
+  assert.deepEqual(byKey("profile.warning.unknownVariant").args, { label: "b", variant: "ultra", ref: "p1/m1" })
+  assert.deepEqual(byKey("profile.warning.invalidRef").args, { label: "c", ref: "bare-model#low" })
+})
+
+test("applyProviderToDrafts reports rows whose model was substituted", () => {
+  const kept = applyProviderToDrafts(
+    PROVIDERS,
+    [
+      { name: "keep", draft: { providerID: "p2", modelID: "m1", reasoningEffort: null } },
+      { name: "same", draft: { providerID: "p1", modelID: "m2", reasoningEffort: null } },
+    ],
+    "p1",
+  )
+  assert.deepEqual(kept.drafts.keep, { providerID: "p1", modelID: "m1", reasoningEffort: null })
+  assert.deepEqual(kept.drafts.same, { providerID: "p1", modelID: "m2", reasoningEffort: null })
+  assert.deepEqual(kept.replaced, [])
+
+  const swapped = applyProviderToDrafts(
+    PROVIDERS,
+    [{ name: "x", draft: { providerID: "p1", modelID: "m2", reasoningEffort: null } }],
+    "p2",
+  )
+  assert.deepEqual(swapped.replaced, [{ name: "x", providerID: "p2", from: "m2", to: "m1" }])
 })
 
 test("validateProfileShape accepts the profile shape and reports clear errors", () => {
   assert.deepEqual(validateProfileShape({ model: "p1/m1", agent: { compaction: { model: "p1/m1" } } }), { ok: true })
-  assert.equal(validateProfileShape(null).ok, false)
-  assert.match(validateProfileShape([]).error, /JSON object/)
-  assert.match(validateProfileShape({ agent: {} }).error, /model must be/)
-  assert.match(validateProfileShape({ model: "p1/m1", agent: [] }).error, /agent must be an object/)
-  assert.match(validateProfileShape({ model: "p1/m1", agent: { a: { model: "nope" } } }).error, /agent a: model/)
-  assert.match(
-    validateProfileShape({ model: "p1/m1", agent: { a: { model: "p1/m1", reasoningEffort: "" } } }).error,
-    /reasoningEffort/,
+  assert.deepEqual(validateProfileShape(null), { ok: false, errorKey: "profile.import.error.notObject", errorArgs: {} })
+  assert.equal(validateProfileShape([]).errorKey, "profile.import.error.notObject")
+  assert.equal(validateProfileShape({ agent: {} }).errorKey, "profile.import.error.model")
+  assert.equal(validateProfileShape({ model: "p1/m1", agent: [] }).errorKey, "profile.import.error.agentObject")
+  assert.equal(
+    validateProfileShape({ model: "p1/m1", agent: { a: { model: "p1/m1" } } }).errorKey,
+    "profile.import.error.compactionRequired",
+  )
+  assert.equal(
+    validateProfileShape({ model: "p1/m1", agent: { compaction: { model: "p1/m1" }, a: [] } }).errorKey,
+    "profile.import.error.entryObject",
+  )
+  assert.equal(
+    validateProfileShape({ model: "p1/m1", agent: { compaction: { model: "p1/m1" }, a: { model: "nope" } } }).errorKey,
+    "profile.import.error.entryModel",
+  )
+  assert.equal(
+    validateProfileShape({
+      model: "p1/m1",
+      agent: { compaction: { model: "p1/m1" }, a: { model: "p1/m1", reasoningEffort: "" } },
+    }).errorKey,
+    "profile.import.error.reasoningEffort",
+  )
+  assert.equal(
+    validateProfileShape({
+      model: "p1/m1",
+      agent: { compaction: { model: "p1/m1" }, a: { model: "p1/m1", reasoningEffort: null } },
+    }).errorKey,
+    "profile.import.error.reasoningEffort",
   )
 })
 

@@ -75,6 +75,21 @@ function hasModel(providers, providerID, modelID) {
   return Boolean(findModel(providers, providerID, modelID))
 }
 
+// Provider switch for many rows at once; also reports rows whose model had to be replaced
+// so the GUI can surface the substitution before writing anything.
+function applyProviderToDrafts(providers, entries, providerID) {
+  const drafts = {}
+  const replaced = []
+  for (const entry of entries) {
+    const next = applyProviderToDraft(providers, entry.draft, providerID)
+    drafts[entry.name] = next
+    if (entry.draft && entry.draft.modelID && next.modelID && entry.draft.modelID !== next.modelID) {
+      replaced.push({ name: entry.name, providerID, from: entry.draft.modelID, to: next.modelID })
+    }
+  }
+  return { drafts, replaced }
+}
+
 function applyProviderToDraft(providers, draft, providerID) {
   const current = draft || { providerID: "", modelID: "", reasoningEffort: null }
   const modelID = hasModel(providers, providerID, current.modelID)
@@ -86,32 +101,35 @@ function applyProviderToDraft(providers, draft, providerID) {
   return { providerID, modelID, reasoningEffort }
 }
 
-// Non-blocking pre-apply warnings from already-loaded provider data. Empty = clean.
+// Non-blocking pre-apply warnings from already-loaded provider data. Each entry is
+// { key, args } so the GUI localizes it with t(); an empty array means clean.
+// args.label is an agent name, or null for the top-level default model.
 function validatePatch(input, providers) {
   const warnings = []
+  const push = (key, args) => warnings.push({ key, args })
   const check = (label, ref, explicitVariant) => {
     const parsed = parseRef(ref)
     if (!parsed) {
-      warnings.push(label + ": invalid model reference '" + String(ref) + "'")
+      push("profile.warning.invalidRef", { label, ref: String(ref) })
       return
     }
     if (!findProvider(providers, parsed.providerID)) {
-      warnings.push(label + ": provider '" + parsed.providerID + "' is not available (missing or no credentials)")
+      push("profile.warning.providerUnavailable", { label, provider: parsed.providerID })
       return
     }
     const model = findModel(providers, parsed.providerID, parsed.modelID)
     if (!model) {
-      warnings.push(label + ": model '" + parsed.modelID + "' is not available for provider '" + parsed.providerID + "'")
+      push("profile.warning.modelUnavailable", { label, provider: parsed.providerID, model: parsed.modelID })
       return
     }
     const variant = explicitVariant != null ? explicitVariant : parsed.variant
     if (variant && Array.isArray(model.variants) && model.variants.indexOf(variant) < 0) {
-      warnings.push(label + ": unknown variant '" + variant + "' for " + parsed.providerID + "/" + parsed.modelID)
+      push("profile.warning.unknownVariant", { label, variant, ref: parsed.providerID + "/" + parsed.modelID })
     }
   }
   if (input && typeof input.model === "string") {
-    if (input.model.indexOf("#") >= 0) warnings.push("default: the default model must not include a variant")
-    else check("default", input.model, null)
+    if (input.model.indexOf("#") >= 0) push("profile.warning.rootVariant", {})
+    else check(null, input.model, null)
   }
   const agents =
     input && input.agent && typeof input.agent === "object" && !Array.isArray(input.agent) ? input.agent : {}
@@ -123,30 +141,31 @@ function validatePatch(input, providers) {
   return warnings
 }
 
+// Mirrors validateProfileData in src/ops.js: same required fields and same rejection of a
+// null/empty reasoningEffort, so a paste fails locally with the backend's semantics.
 function validateProfileShape(data) {
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
-    return { ok: false, error: "Profile must be a JSON object" }
-  }
-  if (typeof data.model !== "string" || !splitRef(data.model)) {
-    return { ok: false, error: "model must be a provider/model string" }
-  }
+  const fail = (errorKey, errorArgs) => ({ ok: false, errorKey, errorArgs: errorArgs || {} })
+  if (!data || typeof data !== "object" || Array.isArray(data)) return fail("profile.import.error.notObject")
+  if (typeof data.model !== "string" || !splitRef(data.model)) return fail("profile.import.error.model")
   if (!data.agent || typeof data.agent !== "object" || Array.isArray(data.agent)) {
-    return { ok: false, error: "agent must be an object" }
+    return fail("profile.import.error.agentObject")
+  }
+  if (!Object.prototype.hasOwnProperty.call(data.agent, "compaction")) {
+    return fail("profile.import.error.compactionRequired")
   }
   for (const name of Object.keys(data.agent)) {
     const entry = data.agent[name]
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
-      return { ok: false, error: "agent " + name + " must be an object" }
+      return fail("profile.import.error.entryObject", { name })
     }
     if (typeof entry.model !== "string" || !splitRef(entry.model)) {
-      return { ok: false, error: "agent " + name + ": model must be a provider/model string" }
+      return fail("profile.import.error.entryModel", { name })
     }
     if (
       entry.reasoningEffort !== undefined &&
-      entry.reasoningEffort !== null &&
       (typeof entry.reasoningEffort !== "string" || entry.reasoningEffort.trim() === "")
     ) {
-      return { ok: false, error: "agent " + name + ": reasoningEffort must be a non-empty string" }
+      return fail("profile.import.error.reasoningEffort", { name })
     }
   }
   return { ok: true }
@@ -170,6 +189,7 @@ module.exports = {
   firstModelID,
   hasModel,
   applyProviderToDraft,
+  applyProviderToDrafts,
   validatePatch,
   validateProfileShape,
   agentGroup,

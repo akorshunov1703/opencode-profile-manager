@@ -30,6 +30,7 @@ module.exports = plugin.defineWindow((ctx) => {
   let drafts = {}
   let defaultDraft = null
   let bulkDraft = { providerID: "", modelID: "", reasoningEffort: null }
+  let substitutions = []
   let loadError = ""
   let favorites = []
   let favoritesOnly = false
@@ -192,8 +193,8 @@ module.exports = plugin.defineWindow((ctx) => {
       if (!preserveDrafts) drafts = nextDrafts
       const def = agentRes.defaultModel
       defaultDraft = def ? { providerID: def.providerID, modelID: def.modelID } : null
-      if (!provs.some(function (p) { return p.id === bulkDraft.providerID })) {
-        bulkDraft = Models.applyProviderToDraft(provs, bulkDraft, provs.length ? provs[0].id : "")
+      if (bulkDraft.providerID && !provs.some(function (p) { return p.id === bulkDraft.providerID })) {
+        bulkDraft = { providerID: "", modelID: "", reasoningEffort: null }
       }
       fire()
       return true
@@ -233,6 +234,27 @@ module.exports = plugin.defineWindow((ctx) => {
     fire()
   }
 
+  function formatWarning(warning) {
+    const args = Object.assign({}, warning.args)
+    if (args.label === null || args.label === undefined) args.label = t("profile.settings.defaultModel.title")
+    return t(warning.key, args)
+  }
+
+  // A provider switch may replace a row's model; keep the notice only while the row still
+  // holds the substituted value.
+  function substitutionWarnings() {
+    const out = []
+    for (const s of substitutions) {
+      const draft = drafts[s.name]
+      if (!draft || draft.providerID !== s.providerID || draft.modelID !== s.to) continue
+      out.push({
+        key: "profile.warning.substituted",
+        args: { name: s.name, provider: s.providerID, from: s.from, to: s.to },
+      })
+    }
+    return out
+  }
+
   async function previewAndConfirm(input, title) {
     let res
     try {
@@ -249,14 +271,16 @@ module.exports = plugin.defineWindow((ctx) => {
     const lines = files.slice(0, 5).map(function (f) { return f.rel })
     if (files.length > 5) lines.push(t("profile.preview.more", { count: files.length - 5 }))
     const warnings = Models.validatePatch(input, providers)
+    if (input && (input.agent || input.model)) warnings.push(...substitutionWarnings())
+    const warningLines = warnings.map(formatWarning)
     const description =
       t("profile.preview.files", { count: files.length }) +
       (lines.length ? "\n" + lines.join("\n") : "") +
       (res && res.currentAfter !== undefined
         ? "\n" + t("profile.preview.after", { name: res.currentAfter != null ? res.currentAfter : t("profile.common.custom") })
         : "") +
-      (warnings.length
-        ? "\n\n" + t("profile.preview.warnings", { count: warnings.length }) + "\n" + warnings.slice(0, 8).join("\n")
+      (warningLines.length
+        ? "\n\n" + t("profile.preview.warnings", { count: warningLines.length }) + "\n" + warningLines.slice(0, 8).join("\n")
         : "")
     const confirmed = await Dialog.ConfirmAsync({
       title: title || t("profile.preview.confirmTitle"),
@@ -381,13 +405,13 @@ module.exports = plugin.defineWindow((ctx) => {
   // the provider has it and falling back to that provider's first model otherwise.
   function onBulkProviderChange(providerID) {
     bulkDraft = Models.applyProviderToDraft(providers, bulkDraft, providerID)
-    const nextDrafts = {}
-    for (const a of agents) nextDrafts[a.name] = Models.applyProviderToDraft(providers, drafts[a.name], providerID)
-    drafts = nextDrafts
-    if (defaultDraft) {
-      const next = Models.applyProviderToDraft(providers, defaultDraft, providerID)
-      defaultDraft = { providerID: next.providerID, modelID: next.modelID }
-    }
+    const result = Models.applyProviderToDrafts(
+      providers,
+      agents.map(function (a) { return { name: a.name, draft: drafts[a.name] } }),
+      providerID,
+    )
+    drafts = result.drafts
+    substitutions = result.replaced
     fire()
   }
 
@@ -405,8 +429,9 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   function onAgentProviderChange(agentName, providerID) {
-    drafts = Object.assign({}, drafts)
-    drafts[agentName] = Models.applyProviderToDraft(providers, drafts[agentName], providerID)
+    const result = Models.applyProviderToDrafts(providers, [{ name: agentName, draft: drafts[agentName] }], providerID)
+    drafts = Object.assign({}, drafts, result.drafts)
+    substitutions = result.replaced
     fire()
   }
 
@@ -766,7 +791,11 @@ module.exports = plugin.defineWindow((ctx) => {
     }
     const shape = Models.validateProfileShape(data)
     if (!shape.ok) {
-      Toast.Show({ variant: "error", title: t("profile.error.invalidJsonShapeTitle"), description: shape.error })
+      Toast.Show({
+        variant: "error",
+        title: t("profile.error.invalidJsonShapeTitle"),
+        description: t(shape.errorKey, shape.errorArgs),
+      })
       return
     }
     const name = actionNameEditor.Text().trim()
@@ -821,6 +850,7 @@ module.exports = plugin.defineWindow((ctx) => {
   // semantics a session keeps its manually selected model (session selection overrides config
   // and is not rewritten). The reload is the real effect, so report it honestly.
   function reportApplyResult(changed) {
+    substitutions = []
     const detail = changed.length ? changed.join(", ") : t("profile.common.noChanges")
     Toast.Show({
       variant: "success",
@@ -1265,6 +1295,7 @@ module.exports = plugin.defineWindow((ctx) => {
           }),
           ui.button({
             text: t("profile.settings.bulkDefault.button"),
+            disabled: !bulkDraft.providerID || !bulkDraft.modelID,
             onPress: view.Handler(function () { applyBulkModelToAll() }),
           }),
         ]),
