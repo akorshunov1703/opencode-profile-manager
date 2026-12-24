@@ -8,7 +8,7 @@ Switch providers, models and reasoning effort for the default model and every ag
 
 [Quick start](#quick-start) · [Usage](#usage) · [What is it](#what-is-opencode-profile-manager) · [Why](#why-opencode-profile-manager) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Security](#security-and-privacy) · [License](LICENSE)
 
-![version](https://img.shields.io/badge/version-2.0.0-369eff?labelColor=black&style=flat-square)
+![version](https://img.shields.io/badge/version-2.1.0-369eff?labelColor=black&style=flat-square)
 ![license](https://img.shields.io/badge/license-MIT-white?labelColor=black&style=flat-square)
 ![OpenCode](https://img.shields.io/badge/OpenCode-V2-black?labelColor=black&style=flat-square)
 ![OpenCode Desktop + TUI](https://img.shields.io/badge/OpenCode-Desktop%20%2B%20TUI-black?labelColor=black&style=flat-square)

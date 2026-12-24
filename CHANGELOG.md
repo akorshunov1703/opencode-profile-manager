@@ -3,6 +3,23 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.1.0] - 2026-12-24
+
+### Added
+
+- Per-agent provider selection with models from that provider and effort variants; the global provider dropdown is replaced by bulk provider/model/copy actions, and the root/default model is written without a variant.
+- Pre-apply validation warnings, agent grouping (primary/subagent/system), JSON import via the registered `profiles.import` RPC, and best-effort live-session apply with an honest fallback status.
+- Regression tests for single-file GUI loading.
+
+### Changed
+
+- Menu grouping is now Profiles → Agent models → Profile management → Indicator; warning and import messages localized in en, ru, zh.
+
+### Fixed
+
+- GUI loading by making `gui/init.js` a single self-contained file (removed `gui/model-utils.cjs` and its relative require).
+- Profiles UI overflow and layout: wider selects, wrapped settings controls, stacked agent rows with one full-width controls line, aligned compaction row, readable import placeholder and group headings.
+
 ## [2.0.0] - 2026-12-17
 
 ### Changed
