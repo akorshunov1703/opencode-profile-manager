@@ -1,6 +1,6 @@
 {
   "name": "opencode-profile-manager",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Profile, model and reasoning-effort switcher for OpenCode agents: providers, models, reasoning effort.",
   "license": "MIT",
   "repository": {
